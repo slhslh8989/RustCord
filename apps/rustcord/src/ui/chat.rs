@@ -3710,7 +3710,15 @@ impl RustCord {
         self.schedule_bar(ui, ch);
 
         let id = egui::Id::new(("composer", ch.0));
-        if std::mem::take(&mut self.compose.focus_composer) {
+        // Type anywhere: as in Discord, a letter typed while nothing else
+        // has the keyboard (no text field, menu or popup) goes into the
+        // message box. Focused now, the box takes it this same frame.
+        let type_to_chat = ui.ctx().memory(|m| m.focused().is_none() && !m.any_popup_open())
+            && ui.input(|i| {
+                !i.modifiers.ctrl && !i.modifiers.alt && !i.modifiers.command
+                    && i.events.iter().any(|e| matches!(e, egui::Event::Text(t) if t.chars().any(|c| !c.is_control() && !c.is_whitespace())))
+            });
+        if std::mem::take(&mut self.compose.focus_composer) || type_to_chat {
             ui.memory_mut(|m| m.request_focus(id));
         }
         let focused = ui.memory(|m| m.has_focus(id));
