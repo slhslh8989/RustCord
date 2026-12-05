@@ -419,6 +419,7 @@ impl RustCord {
         self.recent_activity_menu_ui(ctx);
         self.remove_friend_ui(ctx);
         self.share_picker_ui(ctx);
+        self.stream_pip_ui(ctx);
         self.stream_card_ui(ctx);
         self.watching_fullscreen_ui(ctx);
         self.server_settings_ui(ctx);
