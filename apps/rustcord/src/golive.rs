@@ -830,6 +830,71 @@ impl RustCord {
         }
     }
 
+    /// Discord's picture-in-picture: while you watch a stream but look at
+    /// another channel, the stream keeps playing in a small window over the
+    /// app (bottom-right; drag it anywhere). Click it to go back to the
+    /// call; the X stops watching.
+    pub fn stream_pip_ui(&mut self, ctx: &egui::Context) {
+        if self.watching.is_empty() || self.watching.iter().any(|w| w.fullscreen) {
+            return;
+        }
+        let Some(streamer) = self.focused_watch().map(|w| w.streamer) else { return };
+        let Some(channel) = self.watching.iter().find(|w| w.streamer == streamer).map(|w| w.channel) else { return };
+        if self.current_channel == Some(channel) {
+            return;
+        }
+        self.refresh_frames(ctx);
+        let Some(w) = self.watching.iter().find(|w| w.streamer == streamer) else { return };
+        let (tex, size, connected) = (w.frame.clone(), w.size, w.connected);
+        let gid = self.store.channels.get(&channel).and_then(|c| c.guild_id);
+        let name = self.store.nick_in(gid, Some(channel), streamer).or_else(|| self.store.users.get(&streamer).map(|u| u.display_name().to_string())).unwrap_or_default();
+        let screen = ctx.screen_rect();
+        let pip = vec2(320.0, 180.0);
+        let mut open_call = false;
+        let mut stop = false;
+        egui::Area::new(egui::Id::new("stream_pip"))
+            .order(Order::Middle)
+            .movable(true)
+            .constrain(true)
+            .default_pos(pos2(screen.right() - pip.x - 24.0, screen.bottom() - pip.y - 96.0))
+            .show(ctx, |ui| {
+                let (r, _) = ui.allocate_exact_size(pip, Sense::hover());
+                let p = ui.painter_at(r.expand(2.0));
+                p.rect_filled(r, 10.0, Color32::BLACK);
+                match &tex {
+                    Some(tex) => {
+                        let video = fit(r, size.0 as f32, size.1 as f32);
+                        egui::Image::new((tex.id(), video.size())).rounding(Rounding::same(8.0)).paint_at(ui, video);
+                    }
+                    None => {
+                        let text = if connected { "Waiting for the first frame…" } else { "Connecting to the stream…" };
+                        p.text(r.center(), Align2::CENTER_CENTER, text, FontId::proportional(12.0), Color32::from_gray(170));
+                        ctx.request_repaint_after(Duration::from_millis(250));
+                    }
+                }
+                let body = ui.interact(r, egui::Id::new("stream_pip_body"), Sense::click()).on_hover_cursor(CursorIcon::PointingHand);
+                if ui.rect_contains_pointer(r) {
+                    let bold = FontId::new(12.5, egui::FontFamily::Name(crate::style::BOLD.into()));
+                    let g = p.layout_no_wrap(name.clone(), bold, Color32::WHITE);
+                    let label = Rect::from_min_size(pos2(r.left() + 8.0, r.bottom() - 30.0), vec2(g.size().x + 16.0, 22.0));
+                    p.rect_filled(label, 6.0, Color32::from_black_alpha(170));
+                    p.galley(pos2(label.left() + 8.0, label.center().y - g.size().y / 2.0), g, Color32::WHITE);
+                    let b = Rect::from_min_size(pos2(r.right() - 36.0, r.top() + 8.0), vec2(28.0, 28.0));
+                    let x = ui.interact(b, egui::Id::new("stream_pip_close"), Sense::click()).on_hover_cursor(CursorIcon::PointingHand);
+                    p.rect_filled(b, 8.0, if x.hovered() { LIVE_RED } else { Color32::from_black_alpha(170) });
+                    p.text(b.center(), Align2::CENTER_CENTER, crate::style::icon::CLOSE, icon_font(12.0), Color32::WHITE);
+                    stop = x.on_hover_text("Stop Watching").clicked();
+                }
+                p.rect_stroke(r, 10.0, Stroke::new(1.0, Color32::from_white_alpha(30)));
+                open_call = !stop && body.on_hover_text("Return to the call").clicked();
+            });
+        if stop {
+            self.stop_watch(streamer);
+        } else if open_call {
+            self.open_call_view_for(channel);
+        }
+    }
+
     /// The picture Discord shows for a live stream (refreshed every minute while
     /// something shows it): `GET /streams/<key>/preview` → `{ "url": … }`.
     pub fn stream_preview(&mut self, key: &str) -> Option<String> {
