@@ -3973,6 +3973,17 @@ impl eframe::App for RustCord {
                     self.hwnd = w.hwnd.get();
                     crate::tray::round_corners(w.hwnd.get());
                     crate::tray::set_window_icons(w.hwnd.get());
+                    // Intel's OpenGL drivers draw a frameless window lower
+                    // than it is (see `window_place::drop_caption`).
+                    let intel = frame.gl().is_some_and(|gl| {
+                        use eframe::glow::HasContext;
+                        let vendor = unsafe { gl.get_parameter_string(eframe::glow::VENDOR) };
+                        log::info!("OpenGL vendor: {vendor}");
+                        vendor.to_ascii_lowercase().contains("intel")
+                    });
+                    if intel || std::env::var_os("RUSTCORD_DROP_CAPTION").is_some() {
+                        crate::window_place::drop_caption(w.hwnd.get());
+                    }
                     // Where it was last closed is set when the window is
                     // made (main.rs): moving it now, after its GPU surface
                     // exists, leaves that surface the old size on some
