@@ -95,6 +95,13 @@ fn main() -> eframe::Result<()> {
         .with_inner_size([1280.0, 800.0])
         .with_min_inner_size([940.0, 560.0])
         .with_icon(app_icon());
+    // Opened where it was last closed, made there rather than moved there
+    // after the GPU surface exists (see `window_place::initial`).
+    let saved = window_place::load(window_place::file(demo).as_deref());
+    let viewport = match saved.as_ref().and_then(window_place::initial) {
+        Some((pos, size, maximized)) => viewport.with_position(pos).with_inner_size(size).with_maximized(maximized),
+        None => viewport,
+    };
     // Discord's desktop app draws its own title bar. On macOS it keeps the
     // window's traffic lights, over the left end of that bar.
     #[cfg(not(target_os = "macos"))]
