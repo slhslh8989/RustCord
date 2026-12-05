@@ -3973,11 +3973,10 @@ impl eframe::App for RustCord {
                     self.hwnd = w.hwnd.get();
                     crate::tray::round_corners(w.hwnd.get());
                     crate::tray::set_window_icons(w.hwnd.get());
-                    // Where it was last closed. Still hidden: eframe shows
-                    // the window once this first frame is drawn.
-                    if let Some(place) = &self.window_place {
-                        crate::window_place::apply(self.hwnd, place);
-                    }
+                    // Where it was last closed is set when the window is
+                    // made (main.rs): moving it now, after its GPU surface
+                    // exists, leaves that surface the old size on some
+                    // drivers (a black bar on top, clicks off by its height).
                 }
             }
         }
