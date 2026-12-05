@@ -1,0 +1,16 @@
+name: Build Windows exe
+on:
+  push:
+  workflow_dispatch:
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: ilammy/setup-nasm@v1
+      - run: cargo build --release -p rustcord
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rustcord-exe
+          path: target/release/rustcord.exe
