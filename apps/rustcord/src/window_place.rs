@@ -80,7 +80,7 @@ mod win {
     use super::Placement;
     use windows_sys::Win32::Foundation::{HWND, POINT, RECT};
     use windows_sys::Win32::Graphics::Dwm::{DwmSetWindowAttribute, DWMWA_CLOAK};
-    use windows_sys::Win32::Graphics::Gdi::{GetMonitorInfoW, MonitorFromPoint, MonitorFromRect, HMONITOR, MONITORINFO, MONITOR_DEFAULTTONULL, MONITOR_DEFAULTTOPRIMARY};
+    use windows_sys::Win32::Graphics::Gdi::{GetMonitorInfoW, MonitorFromPoint, MonitorFromRect, MonitorFromWindow, HMONITOR, MONITORINFO, MONITOR_DEFAULTTONEAREST, MONITOR_DEFAULTTONULL, MONITOR_DEFAULTTOPRIMARY};
     use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
     unsafe fn work_area(monitor: HMONITOR) -> Option<RECT> {
@@ -137,6 +137,23 @@ mod win {
             if msg == WM_STYLECHANGING && w as i32 == GWL_STYLE {
                 let s = &mut *(l as *mut STYLESTRUCT);
                 s.styleNew &= !WS_CAPTION;
+            }
+            if msg == WM_GETMINMAXINFO {
+                // Without a caption Windows maximizes the window over the
+                // whole monitor, taskbar included (winit then draws only
+                // the work area: a black strip over the taskbar). Maximized
+                // to the monitor's work area instead.
+                let r = DefSubclassProc(h, msg, w, l);
+                let mut info: MONITORINFO = std::mem::zeroed();
+                info.cbSize = std::mem::size_of::<MONITORINFO>() as u32;
+                let monitor = MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST);
+                if GetMonitorInfoW(monitor, &mut info) != 0 {
+                    let (m, work) = (info.rcMonitor, info.rcWork);
+                    let mmi = &mut *(l as *mut MINMAXINFO);
+                    mmi.ptMaxPosition = POINT { x: work.left - m.left, y: work.top - m.top };
+                    mmi.ptMaxSize = POINT { x: work.right - work.left, y: work.bottom - work.top };
+                }
+                return r;
             }
             DefSubclassProc(h, msg, w, l)
         }
