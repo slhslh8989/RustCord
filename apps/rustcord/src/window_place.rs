@@ -57,7 +57,10 @@ fn fit(place: &Placement, work: [i32; 4], unplugged: bool) -> [i32; 4] {
 /// Where a new window should open, in egui points as eframe's
 /// `ViewportBuilder` takes them: (position, inner size, maximized).
 #[cfg(windows)]
-pub use win::{apply, initial, read};
+pub use win::{apply, drop_caption, initial, read};
+
+#[cfg(not(windows))]
+pub fn drop_caption(_: isize) {}
 
 #[cfg(not(windows))]
 pub fn initial(_: &Placement) -> Option<([f32; 2], [f32; 2], bool)> {
@@ -112,6 +115,40 @@ mod win {
             let shown = wp.showCmd as i32;
             let maximized = shown == SW_SHOWMAXIMIZED || (shown == SW_SHOWMINIMIZED && wp.flags & WPF_RESTORETOMAXIMIZED != 0);
             Some(Placement { x: r.left + dx, y: r.top + dy, width: r.right - r.left, height: r.bottom - r.top, maximized })
+        }
+    }
+
+    /// Take the title-bar style (`WS_CAPTION`) off the window, and keep it off.
+    ///
+    /// winit makes a window without decorations as a normal captioned
+    /// window whose client area it stretches over the title bar (in
+    /// WM_NCCALCSIZE). Intel's older OpenGL drivers (HD 4000 to 6000 and
+    /// the like) ignore that stretch and place the picture where the
+    /// client area of a captioned window would be: a black bar the title
+    /// bar's height along the top, the bottom cut off, and every click
+    /// landing that far above what the cursor points at. Without the
+    /// caption style the client area and the picture agree. winit puts the
+    /// style back whenever it changes the window's state (maximize, show),
+    /// so a subclass strips it from every style change too.
+    pub fn drop_caption(hwnd: isize) {
+        use windows_sys::Win32::Foundation::{LPARAM, LRESULT, WPARAM};
+        use windows_sys::Win32::UI::Shell::{DefSubclassProc, SetWindowSubclass};
+        unsafe extern "system" fn proc(h: HWND, msg: u32, w: WPARAM, l: LPARAM, _: usize, _: usize) -> LRESULT {
+            if msg == WM_STYLECHANGING && w as i32 == GWL_STYLE {
+                let s = &mut *(l as *mut STYLESTRUCT);
+                s.styleNew &= !WS_CAPTION;
+            }
+            DefSubclassProc(h, msg, w, l)
+        }
+        if hwnd == 0 {
+            return;
+        }
+        unsafe {
+            let h = hwnd as HWND;
+            SetWindowSubclass(h, Some(proc), 0x5243_4150, 0);
+            let style = GetWindowLongW(h, GWL_STYLE) as u32 & !WS_CAPTION;
+            SetWindowLongW(h, GWL_STYLE, style as i32);
+            SetWindowPos(h, std::ptr::null_mut(), 0, 0, 0, 0, SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
         }
     }
 
