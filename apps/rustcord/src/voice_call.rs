@@ -758,6 +758,7 @@ impl RustCord {
 
     /// Mute / deafen changed in the user panel.
     pub fn voice_mute_changed(&mut self) {
+        save_self_state(self.demo, self.self_mute, self.self_deaf);
         if self.voice.is_some() {
             // Deafening mutes too, as in Discord's own voice states.
             log::info!("voice: self mute {} deaf {}", self.self_mute || self.self_deaf, self.self_deaf);
@@ -1379,5 +1380,28 @@ mod tests {
         assert!(!studio.audio().echo_cancellation);
         let custom = VoicePrefs { custom_profile: true, voice_isolation: false, echo_cancellation: true, ..p };
         assert!(custom.audio().echo_cancellation);
+    }
+}
+
+/// Your mute and deafen, kept between runs (`voice_self.json` in the config
+/// folder) as Discord's app keeps them: closing RustCord muted reopens it
+/// muted. The demo keeps none.
+fn self_state_file(demo: bool) -> Option<std::path::PathBuf> {
+    if demo {
+        return None;
+    }
+    crate::accounts::config_dir().map(|d| d.join("voice_self.json"))
+}
+
+pub fn saved_self_state(demo: bool) -> (bool, bool) {
+    self_state_file(demo)
+        .and_then(|f| std::fs::read_to_string(f).ok())
+        .and_then(|s| serde_json::from_str::<(bool, bool)>(&s).ok())
+        .unwrap_or((false, false))
+}
+
+fn save_self_state(demo: bool, mute: bool, deaf: bool) {
+    if let Some(f) = self_state_file(demo) {
+        crate::features::write_json(&f, &(mute, deaf));
     }
 }
