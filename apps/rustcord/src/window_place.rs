@@ -54,14 +54,22 @@ fn fit(place: &Placement, work: [i32; 4], unplugged: bool) -> [i32; 4] {
     }
 }
 
+/// Where a new window should open, in egui points as eframe's
+/// `ViewportBuilder` takes them: (position, inner size, maximized).
 #[cfg(windows)]
-pub use win::{apply, read};
+pub use win::{apply, initial, read};
+
+#[cfg(not(windows))]
+pub fn initial(_: &Placement) -> Option<([f32; 2], [f32; 2], bool)> {
+    None
+}
 
 #[cfg(not(windows))]
 pub fn read(_: isize) -> Option<Placement> {
     None
 }
 #[cfg(not(windows))]
+#[allow(dead_code)]
 pub fn apply(_: isize, _: &Placement) {}
 
 #[cfg(windows)]
@@ -107,10 +115,46 @@ mod win {
         }
     }
 
+    /// The saved placement as `ViewportBuilder` bounds, so the window is
+    /// created where it belongs instead of being moved there after its
+    /// OpenGL surface exists. Some drivers (Intel's integrated GPUs above
+    /// all) keep the surface at the size the window had when it was made:
+    /// a window resized afterwards then shows a black bar along its top,
+    /// the picture is drawn lower than it is, and every click lands above
+    /// what the cursor points at.
+    ///
+    /// egui-winit turns points into pixels with the main monitor's scale
+    /// (eframe has no zoom yet when it makes the window), so the pixels are
+    /// divided by that. The process is made per-monitor DPI aware first, as
+    /// winit would make it, so the monitors' bounds read in real pixels.
+    pub fn initial(place: &Placement) -> Option<([f32; 2], [f32; 2], bool)> {
+        use windows_sys::Win32::UI::HiDpi::{GetDpiForMonitor, SetProcessDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, MDT_EFFECTIVE_DPI};
+        if place.width <= 0 || place.height <= 0 {
+            return None;
+        }
+        unsafe {
+            SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+            let rect = RECT { left: place.x, top: place.y, right: place.x + place.width, bottom: place.y + place.height };
+            let mut monitor = MonitorFromRect(&rect, MONITOR_DEFAULTTONULL);
+            let unplugged = monitor.is_null();
+            if unplugged {
+                monitor = MonitorFromRect(&rect, MONITOR_DEFAULTTOPRIMARY);
+            }
+            let work = work_area(monitor)?;
+            let [x, y, width, height] = super::fit(place, [work.left, work.top, work.right, work.bottom], unplugged);
+            let primary = MonitorFromPoint(POINT { x: 0, y: 0 }, MONITOR_DEFAULTTOPRIMARY);
+            let (mut dx, mut dy) = (96u32, 96u32);
+            let scale = if GetDpiForMonitor(primary, MDT_EFFECTIVE_DPI, &mut dx, &mut dy) == 0 { dx as f32 / 96.0 } else { 1.0 };
+            let scale = if scale > 0.0 { scale } else { 1.0 };
+            Some(([x as f32 / scale, y as f32 / scale], [width as f32 / scale, height as f32 / scale], place.maximized))
+        }
+    }
+
     /// Put the window, still hidden before its first frame, where `place`
     /// says. It always comes back whole on a monitor: on the main one, in
     /// the middle, if its own was unplugged, and never larger than the
     /// monitor's work area.
+    #[allow(dead_code)]
     pub fn apply(hwnd: isize, place: &Placement) {
         if hwnd == 0 || place.width <= 0 || place.height <= 0 {
             return;
